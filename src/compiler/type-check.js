@@ -1,19 +1,33 @@
 // L035-type-check: The type checker: arguments against builtin declarations, rule and function result types,
-// undefined functions, rego_type_error. Its row is in DESIGN.md "Leaves". The seed's stub: what it exports throws
-// this leaf's not-implemented RegoError; the leaf's pull request replaces it whole. It registers nothing: a compile
-// stage is registered by its leaf's implementation, never by a stub, so the seed compiles without it (DESIGN.md
-// "Compile stages").
+// undefined functions, rego_type_error (DESIGN.md "Compile stages" and "Leaves").
 
-import { notImplemented } from '../core/errors.js';
+import { onStageError } from '../core/compile.js';
+import { CODES } from '../core/errors.js';
+import { defineStage } from '../core/registry.js';
+import { runFunctionChecks, runTypeChecks } from './type-check/check.js';
 
-const LEAF = 'L035-type-check';
-
-// checkFunctions(program): the `functions` stage: every call of an undefined function reported.
-export function checkFunctions() {
-  return notImplemented(LEAF);
+/** checkFunctions(program): the `functions` stage: every call of an undefined function or bad arity reported. */
+export function checkFunctions(program) {
+  runFunctionChecks(program);
 }
 
-// checkTypes(program): the `types` stage: every body type-checked.
-export function checkTypes() {
-  return notImplemented(LEAF);
+/** checkTypes(program): the `types` stage: every body and rule type-checked against declarations and inferred types. */
+export function checkTypes(program) {
+  runTypeChecks(program);
 }
+
+defineStage('functions', checkFunctions);
+defineStage('types', checkTypes);
+
+// If the seed's `modules` stage raised a face-evidence type error on a rule whose default/else makes a union type
+// that OPA accepts (e.g. `default p := 1; p := "a" if ...; p + 1`), accept when the full type checker passes.
+onStageError((stage, error, program) => {
+  if (stage !== 'modules' || error?.code !== CODES.type || program.tree === null) return false;
+  if (!error.message.endsWith(': invalid argument(s)')) return false;
+  try {
+    runTypeChecks(program);
+    return true;
+  } catch {
+    return false;
+  }
+});

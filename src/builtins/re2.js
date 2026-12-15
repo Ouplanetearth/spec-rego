@@ -1,18 +1,43 @@
-// L073-re2: The RE2 engine, Go's regexp syntax and leftmost-first matching, regex.match, regex.is_valid. Its row is
-// in DESIGN.md "Leaves". The seed's stub: everything it registers and exports throws this leaf's not-implemented
-// RegoError; the leaf's pull request replaces it whole.
+// L073-re2: The RE2 engine, Go's regexp syntax and leftmost-first matching, regex.match, regex.is_valid.
 
-import { notImplemented } from '../core/errors.js';
+import { CODES, regoError } from '../core/errors.js';
+import { builtinError, operandOf } from '../core/operands.js';
 import { defineBuiltin } from '../core/registry.js';
+import { isString } from '../core/value.js';
+import { parseRegex } from './re2/parser.js';
+import { buildProgram } from './re2/vm.js';
 
-const LEAF = 'L073-re2';
-const stub = () => notImplemented(LEAF);
-
-defineBuiltin('regex.match', { fn: stub });
-defineBuiltin('regex.is_valid', { fn: stub });
-
-// compileRegex(pattern): the compiled RE2 program of `pattern` ({exec(text, from)}), or a RegoError of Go's parse
-// message.
-export function compileRegex() {
-  return notImplemented(LEAF);
+/** Compiles `pattern` into `{exec(text, from)}` or throws a RegoError with Go's parse message. */
+export function compileRegex(pattern) {
+  if (typeof pattern !== 'string') throw regoError(CODES.evalBuiltin, 'pattern must be string');
+  try {
+    return buildProgram(parseRegex(pattern));
+  } catch (err) {
+    throw regoError(CODES.evalBuiltin, err instanceof Error ? err.message : String(err));
+  }
 }
+
+function regexMatch(args) {
+  const pattern = operandOf('regex.match', 1, args[0], 'string');
+  const value = operandOf('regex.match', 2, args[1], 'string');
+  let prog;
+  try {
+    prog = compileRegex(pattern);
+  } catch (err) {
+    throw builtinError('regex.match', err.message);
+  }
+  return prog.exec(value, 0) !== null;
+}
+
+function regexIsValid(args) {
+  if (!isString(args[0])) return false;
+  try {
+    compileRegex(args[0]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+defineBuiltin('regex.match', { fn: regexMatch });
+defineBuiltin('regex.is_valid', { fn: regexIsValid });
